@@ -1,0 +1,86 @@
+# This pipeline is for Todo UI Application
+# https://github.com/devopsinsiders/ReactTodoUIMonolith
+
+trigger: none 
+pool: RohtasPool
+
+stages:
+ - stage : BuildAndPackage
+   displayName : Build And Package Artifact
+   jobs:
+     - job : npmbuildrun
+       steps: 
+        - task: NodeTool@0
+          inputs:
+            versionSource: 'spec'
+            versionSpec: '16.x'
+        - task: Npm@1
+          inputs:
+            command: 'install'
+            workingDir: '$(System.DefaultWorkingDirectory)/'
+        - task: Npm@1
+          inputs:
+            command: 'custom'
+            workingDir: '$(System.DefaultWorkingDirectory)'
+            customCommand: 'run build'
+        - task: PublishBuildArtifacts@1
+          inputs:
+            PathtoPublish: '$(System.DefaultWorkingDirectory)/build'
+            ArtifactName: 'todo-ui'
+            publishLocation: 'Container'
+
+ - stage : DeployArtifact
+   displayName : Deploy Package Artifact
+   jobs:
+     - job : Deploy
+       steps:
+       - task: DownloadPipelineArtifact@2
+         inputs:
+           buildType: 'specific'
+           project: '2a909858-e966-4b30-b4e6-036f5db6aa02'
+           definition: '10'
+           specificBuildWithTriggering: true
+           buildVersionToDownload: 'specific'
+           pipelineId: '109'
+           artifactName: 'todo-ui'
+           targetPath: '$(System.DefaultWorkingDirectory)/build_artifacts'
+
+       - task: CopyFilesOverSSH@0
+         inputs:
+           sshEndpoint: 'frontend-vm'
+           sourceFolder: '$(System.DefaultWorkingDirectory)/build_artifacts'
+           contents: '**'
+           targetFolder: '/home/robinson031'
+           readyTimeout: '20000'
+       - task: SSH@0
+         inputs:
+           sshEndpoint: 'frontend-vm'
+           runOptions: 'commands'
+           commands: 'sudo cp -r /home/robinson031/*  /var/www/html'
+           readyTimeout: '20000'
+ - stage : DeployArtifact
+   displayName: Deploy To ENV (Dev)
+   jobs:
+   - deployment: DeployArtifact
+     displayName: Deploy To ENV (Dev)
+     environment:
+       name: dev              
+      #  resourceName: todo-ui
+       resourceType: VirtualMachine # Type of environment resource.
+     strategy:
+       runOnce:
+         deploy:
+          steps:
+            - task: DownloadPipelineArtifact@2
+              inputs:
+                buildType: 'specific'
+                project: '2a909858-e966-4b30-b4e6-036f5db6aa02'
+                definition: '10'
+                buildVersionToDownload: 'specific'
+                pipelineId: '114'
+                artifactName: 'todo-ui'
+                targetPath: '$(Pipeline.Workspace)'
+            - task: Bash@3
+              inputs:
+                targetType: 'inline'
+                script: 'sudo cp -r  $(Pipeline.Workspace)/*  /var/www/html/'
